@@ -10,13 +10,13 @@ DDD por bounded context, EF Core + MySQL con **migraciones**, rutas kebab-case (
 OpenAPI + **Scalar**, `Result` + ProblemDetails, recursos `.resx` en inglés/español, Cortex.Mediator para
 eventos de dominio y JWT propio con BCrypt.
 
-| Verificación (GitHub Actions) | Resultado |
+| Workflow de GitHub Actions | Qué hace |
 |---|---|
-| Compilación + pruebas unitarias xUnit (reglas de dominio y paridad Python ↔ C# del modelo) | ✅ 42 pruebas |
-| Migraciones EF Core al día con el modelo | ✅ |
-| Smoke test de la API contra MySQL 8.4 real | ✅ 69/69 |
-| Web App (Vue) + API + MySQL de punta a punta con Playwright | ✅ 34/34 |
-| Pipeline ML: pruebas + reentrenamiento con clima real de Open-Meteo | ✅ WAPE 0.287 vs 0.305 del baseline |
+| `ci.yml` | Compila la solución en Release en cada push y pull request |
+| `ef-migrations.yml` | Crea una migración de EF Core y la sube a la misma rama (ver 6.1) |
+| `ml.yml` | Pruebas del pipeline de Machine Learning y reentrenamiento (cambios en `ml/`) |
+
+Este repo todavía **no** tiene proyecto de pruebas .NET, smoke test ni E2E (ver 6 y 9).
 
 ---
 
@@ -27,8 +27,8 @@ eventos de dominio y JWT propio con BCrypt.
 | Carpeta | Bounded Context | Qué hace | Componentes del C4 que implementa |
 |---|---|---|---|
 | `Iam/` | Identity & Access Management | Inicio de sesión con JWT, roles, equipo, cambio y **recuperación de contraseña**, **bloqueo de cuenta** | Login Controller, Account Lock Service, Session Manager, Password Reset Service, Password Change Service |
-| `RestaurantRegistration/` | Restaurant Registration | Alta del restaurante con su dueño (primer Administrador) y datos del restaurante | Restaurant Onboarding Controller, Plan Selection, Profile Management |
-| `SubscriptionPayments/` | Subscription & Payments | Planes y suscripción (pago simulado) | Subscription Controller, Stripe Payment Adapter (simulado), Plan Validation |
+| `RestaurantRegistration/` | Restaurant Registration | Alta del restaurante con su dueño (primer Administrador), su suscripción gratuita (pendiente de tarjeta) y datos del restaurante | Restaurant Onboarding Controller, Plan Selection, Profile Management |
+| `SubscriptionPayments/` | Subscription & Payments | Planes con sus límites y funciones (Essential, Starter, Professional), suscripción, **pagos con Stripe** (Checkout, portal y webhook firmado) y bloqueo de acceso mientras la tarjeta o el pago no se confirma | Subscription Controller, Stripe Payment Adapter, Plan Validation |
 | `StockManagement/` | Stock Management | Insumos (lotes) con vencimiento, estado y costo; descuento de stock; registro de consumos | Add / Modify / Remove Supplies, Inventory Aggregator |
 | `RecipesManagement/` | Recipes Management | Recetas (platos) y **ventas**: valida stock y descuenta insumos al vender ("Dish Sold") | Recipe CRUD Controller, Ingredient Deduction Engine |
 | `MlRecommendations/` | ML & Recommendations | Pronóstico de demanda con el modelo ONNX, clima y calendario peruano; recomendaciones de compra y menú | Sales Data Collector, Demand Forecasting Engine, Weather API Adapter, Menu Recommendation Engine |
@@ -108,10 +108,13 @@ Documentación interactiva: **`http://localhost:5000/scalar`** (OpenAPI en `/ope
 | IAM | `POST /users` | ADMIN | Invita un miembro (contraseña temporal `stockia123`) |
 | IAM | `PATCH /users/{id}`, `POST /users/{id}/change-password` | El propio usuario | Perfil y cambio de contraseña (verifica la actual) |
 | IAM | `PATCH /users/{id}/role`, `POST /users/{id}/unlock`, `DELETE /users/{id}` | ADMIN | Rol, desbloqueo y retiro (siempre queda un Administrador) |
-| Restaurant Registration | `POST /restaurant-registrations` | Pública | Registra restaurante + dueño (Administrador) + plan gratuito y devuelve el JWT |
+| Restaurant Registration | `POST /restaurant-registrations` | Pública | Registra restaurante + dueño (Administrador) + plan gratuito (queda `INCOMPLETE` hasta guardar la tarjeta en Stripe) y devuelve el JWT |
 | Restaurant Registration | `GET /restaurants/current` / `PUT` | Usuario / ADMIN | Datos del restaurante |
-| Subscription & Payments | `GET /plans` | Pública | Planes (Esencial, Profesional, IoT Completo) |
-| Subscription & Payments | `GET /subscriptions/current`, `POST /subscriptions` | ADMIN | Plan actual / cambiar plan |
+| Subscription & Payments | `GET /plans` | Pública | Planes (Essential, Starter, Professional) con precios mensual y anual, y sus límites y funciones (`entitlements`) |
+| Subscription & Payments | `GET /subscriptions/current` | ADMIN | Plan actual: estado (`ACTIVE`, `PAST_DUE`, `CANCELED`, `INCOMPLETE`), intervalo, tarjeta guardada y cancelación pendiente |
+| Subscription & Payments | `POST /subscriptions/checkout-sessions` | ADMIN | `{planId, billingInterval}` devuelve `{url}` de Stripe Checkout (guardar tarjeta en el plan gratuito, pago en los de pago); con `url: null` el cambio se aplicó sin salir. **Nunca activa un plan por sí sola** |
+| Subscription & Payments | `POST /subscriptions/portal-session` | ADMIN | URL del portal de facturación de Stripe (cambiar tarjeta, cancelar) |
+| Subscription & Payments | `POST /webhooks/stripe` | Pública, con firma | Eventos de Stripe: verifica la firma y aplica cada evento una sola vez |
 | Stock Management | `GET/POST /inventory-items`, `GET/PUT/DELETE /inventory-items/{id}` | Usuario | Insumos (lotes) |
 | Recipes Management | `GET/POST /recipes`, `GET/PUT/DELETE /recipes/{id}` | Usuario | Platos; `price` = suma del costo de sus ingredientes |
 | Recipes Management | `GET /sales?from&to`, `GET /sales/{id}` | Usuario | Historial (más reciente primero) |
@@ -126,6 +129,8 @@ Documentación interactiva: **`http://localhost:5000/scalar`** (OpenAPI en `/ope
 | Analytics & Dashboard | `GET /dashboard/weekly-savings` | ADMIN | Ahorro semanal (stock rescatado y merma vs. semana anterior) |
 
 `DataBit.StockIA.Platform/DataBit.StockIA.Platform.http` trae ejemplos listos para usar.
+
+Un restaurante con la suscripción `INCOMPLETE` recibe **402 `SubscriptionRequired`** en todo menos identidad, perfil y suscripción. Un plan que no permite algo responde **402 `PlanLimitReached`** o **`FeatureNotInPlan`**, con `details.requiredPlan`.
 
 ---
 
@@ -151,7 +156,10 @@ Documentación interactiva: **`http://localhost:5000/scalar`** (OpenAPI en `/ope
   y cada hora. Una alerta **CRITICAL** solo se atiende después de entregarse por WhatsApp y correo.
 - **Recomendaciones:** con cada pronóstico se propone comprar lo que falta ("Comprar X kg de … antes del
   dd/MM") y cambios de menú si un plato sube ≥ 15 % o baja ≥ 20 %.
-- **Registro del restaurante:** restaurante, Administrador y plan gratuito en una sola transacción.
+- **Registro del restaurante:** restaurante, Administrador y plan gratuito en una sola transacción. La suscripción queda `INCOMPLETE` hasta que el Administrador guarda una tarjeta en Stripe (se valida, no se cobra).
+- **Planes y límites:** Essential (gratis): 1 usuario, 50 insumos, 10 platos, 100 ventas al mes, sin pronósticos. Starter (S/ 39): 5 usuarios, 50 platos, 30 pronósticos al mes y reportes de sostenibilidad. Professional (S/ 79): sin topes y con todas las funciones. El plan anual tiene 30 % de descuento.
+- **Pagos con Stripe:** las tarjetas se escriben en páginas de Stripe, la plataforma nunca las ve. Un plan de pago empieza, cambia o termina **solo por el webhook firmado** de Stripe; cada evento se aplica una vez (idempotencia) y las facturas quedan en `payment_transactions`.
+- **Bajar de plan:** nunca se borra nada. Bajar a Essential cancela la suscripción en Stripe de inmediato, sin reembolso.
 
 ---
 
@@ -190,6 +198,13 @@ ConnectionStrings__DefaultConnection="server=127.0.0.1;port=3306;user=root;passw
 | `Iam__PasswordReset__ResetLinkBaseUrl` | `https://stockia.vercel.app` | Dominio de la Web App para el enlace del correo |
 | `Iam__PasswordReset__ExposeSimulatedEmail` | `false` | `true` solo en demos: la API devuelve la copia del correo simulado |
 | `PORT` | `8080` | Puerto (Azure, Render y similares) |
+| `STOCKIA_STRIPE_SECRET_KEY` | `sk_test_...` | Clave secreta de Stripe (modo test mientras no haya cobros reales) |
+| `STOCKIA_STRIPE_WEBHOOK_SECRET` | `whsec_...` | Secreto de firma del webhook: el de la CLI en local, el del destino de webhook en la nube |
+| `STOCKIA_WEBAPP_URL` | `https://stockia.vercel.app` | URL de la Web App (con su subruta si la tiene, sin `/` final): a ella vuelve Stripe |
+| `STOCKIA_STRIPE_PRICE_STARTER_MONTHLY` / `_ANNUAL` | `price_...` | Ids de los precios de Starter en Stripe |
+| `STOCKIA_STRIPE_PRICE_PROFESSIONAL_MONTHLY` / `_ANNUAL` | `price_...` | Ids de los precios de Professional en Stripe |
+
+Las variables de Stripe **nunca** van en el repositorio, en `appsettings*.json` ni en la Web App. Si faltan, la API arranca igual y los endpoints de pago responden 503 `PaymentGatewayNotConfigured`.
 
 Otras opciones en `appsettings.json`: `Seed:DemoData`, `OpenApi:Enabled`, `Weather:Enabled` (si es `false`
 usa la climatología de Lima), `Restaurant:TimeZone`, `Iam:InvitationTemporaryPassword`.
@@ -227,18 +242,18 @@ La Web App tiene las mismas 8 carpetas de bounded context (`iam`, `restaurant-re
 
 | Qué | Dónde | Cómo correrlo |
 |---|---|---|
-| Pruebas unitarias: Quantity, asignación de stock, calendario peruano, alertas, bloqueo y recuperación de cuenta, ahorro semanal y **paridad del modelo ONNX con Python** | `DataBit.StockIA.Platform.Tests` (una carpeta por bounded context) | `dotnet test` |
-| Smoke test de la API (69 verificaciones) | `tests/smoke/smoke_test.py` | `python tests/smoke/smoke_test.py http://localhost:5000/api/v1` |
-| E2E Web App + API (Playwright, 34 verificaciones, capturas en `tests/e2e/screenshots`) | `tests/e2e/webapp_e2e.py` | `python tests/e2e/webapp_e2e.py http://localhost:4173` |
-| Pruebas del pipeline ML (16) | `ml/tests` | `cd ml && python -m pytest` |
+| Compilación de la solución | `DataBit.StockIA.Platform.sln` | `dotnet build -c Release` |
+| Pruebas del pipeline ML | `ml/tests` | `cd ml && python -m pytest` |
+
+**Pendiente:** no hay proyecto de pruebas .NET (reglas de planes, ciclo de vida, webhooks), smoke test ni E2E. Los
+casos mínimos están en `pendientes-plan-entitlements.md` (P10).
 
 Workflows de GitHub Actions:
-- **`ci.yml`** (cada push/PR): compila, pruebas unitarias, verifica que las migraciones estén al día, levanta
-  MySQL + API, corre el smoke test y prueba la Web App con Playwright contra la API real (usa la rama de la
-  Web App con el mismo nombre si existe; si no, `main`).
+- **`ci.yml`** (cada push/PR): compila la solución en Release.
 - **`ef-migrations.yml`**: crea una migración y la sube a la misma rama (ver 6.1).
 - **`ml.yml`** (cambios en `ml/` o a mano): pruebas del pipeline y reentrenamiento con clima real.
-- **`deploy-azure.yml`** (push a `main`): publica la API en Azure App Service.
+- **`deploy-azure.yml`** (push a `main`): publica en Azure App Service **solo si** existen el secreto
+  `AZURE_WEBAPP_PUBLISH_PROFILE` y la variable `AZURE_WEBAPP_NAME`; sin ellos avisa y termina sin desplegar.
 
 ### 6.1 Migraciones
 
@@ -355,39 +370,87 @@ nuevo hay que subir `model_version` y revisar que `metrics.json` siga mejor que 
 
 ---
 
-## 8. Despliegue en Azure (igual que QULLQA)
+## 8. Despliegue
+
+### 8.1 Render (API) + MySQL en la nube (referencia actual)
+
+| Pieza | Servicio |
+|---|---|
+| API | Render, Web Service con el `Dockerfile` de la raíz (escucha en `8080` y respeta `PORT`) |
+| MySQL | Un MySQL accesible desde Render con SSL (por ejemplo Amazon RDS for MySQL, con grupo de seguridad restringido y `STOCKIA_DB_SSLMODE=Required`) |
+| Web App | Vercel o similar, con `VITE_STOCKIA_API_URL=https://<servicio>.onrender.com/api/v1` |
+| Stripe | Modo test: un **destino de webhook** apunta a la API |
+
+Render despliega leyendo el repositorio (rama y *Auto-Deploy* en la configuración del servicio), por eso no aparece en el
+panel *Deployments* de GitHub. Las variables se escriben en *Environment* del servicio y se reinicia después:
+las de la base y la API (sección 4), las de Stripe (sección 4) y `STOCKIA_CORS_ORIGINS` con el **origen** de la Web App.
+Las migraciones se aplican solas al arrancar.
+
+**Webhook de Stripe en la nube** (*Developers → Webhooks*): tipo Webhook, estilo de carga **instantánea**, una versión de API
+concreta, URL `https://<servicio>.onrender.com/api/v1/webhooks/stripe` y estos eventos: `checkout.session.completed`,
+`customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
+`invoice.payment_failed`. El `whsec_...` que muestra el destino va en `STOCKIA_STRIPE_WEBHOOK_SECRET` de Render (no se
+reutiliza el de la CLI). En **local** no hay destino: se usa
+`stripe listen --all-snapshot --forward-to http://localhost:5000/api/v1/webhooks/stripe`.
+
+También hay que crear en Stripe los 4 precios recurrentes en PEN (Starter 39.00 mensual y 327.60 anual, Professional 79.00 y
+663.60) y configurar el portal de facturación sin cambio de plan. El servicio gratuito de Render se duerme: la primera
+petición tarda y los webhooks se reintentan.
+
+La Web App usa rutas sin `#` y Stripe vuelve a `/app/settings/plans`: el hosting debe devolver `index.html` para cualquier ruta.
+
+### 8.2 Azure (alternativa)
 
 | Pieza | Servicio |
 |---|---|
 | API | Azure App Service (Linux, .NET 10), publicado por `.github/workflows/deploy-azure.yml` en cada push a `main` |
 | MySQL | Azure Database for MySQL – Flexible Server (Burstable B1ms), `STOCKIA_DB_SSLMODE=Required` |
-| Web App | Vercel, con `VITE_STOCKIA_API_URL=https://<app>.azurewebsites.net/api/v1` |
 
-Configuración del App Service (*Settings → Environment variables*):
-
-| Variable | Valor |
-|---|---|
-| `STOCKIA_DB_HOST` | `<servidor>.mysql.database.azure.com` |
-| `STOCKIA_DB_PORT` / `STOCKIA_DB_NAME` | `3306` / `stockia` (las migraciones crean las tablas al arrancar) |
-| `STOCKIA_DB_USER` / `STOCKIA_DB_PASSWORD` | Administrador del servidor MySQL |
-| `STOCKIA_DB_SSLMODE` | `Required` |
-| `STOCKIA_JWT_SECRET` | 32+ caracteres aleatorios (`openssl rand -base64 48`) |
-| `STOCKIA_CORS_ORIGINS` | URL de la Web App en Vercel |
-| `Iam__PasswordReset__ResetLinkBaseUrl` | URL de la Web App en Vercel |
-
-*Startup command:* `dotnet DataBit.StockIA.Platform.dll`. En GitHub: secreto `AZURE_WEBAPP_PUBLISH_PROFILE`
-(perfil de publicación del App Service) y variable `AZURE_WEBAPP_NAME`. El servidor MySQL debe permitir el
-acceso desde servicios de Azure (*Networking → Allow public access from any Azure service*).
-
-Alternativas sin Azure: Render o Railway con el `Dockerfile` (puerto `PORT`) y MySQL en Aiven o Railway.
+Mismas variables que en 8.1, escritas en *Settings → Environment variables* del App Service. En GitHub: secreto
+`AZURE_WEBAPP_PUBLISH_PROFILE` y variable `AZURE_WEBAPP_NAME`. *Startup command:* `dotnet DataBit.StockIA.Platform.dll`. El
+servidor MySQL debe permitir el acceso desde servicios de Azure.
 
 ---
 
 ## 9. Pendientes / simulaciones
 
-- Pagos (Stripe/PayPal), WhatsApp y correo están **simulados** detrás de interfaces (`IPaymentGateway`,
-  `INotificationSender`); se reemplazan sin tocar el dominio. El correo de recuperación se registra en el log
-  (y en modo demo se devuelve en la respuesta).
-- Sensores IoT del plan "IoT Completo": fuera del alcance de esta versión.
+- **Simulados** detrás de interfaces (`INotificationSender`): WhatsApp y correo. El correo de recuperación se registra en
+  el log (y en modo demo se devuelve en la respuesta). El pago ya **no** es simulado: usa Stripe.
+- **En revisión (ramas aún sin fusionar):** `feature/subscription-lifecycle` (periodo de gracia de 7 días tras un pago
+  fallido, vuelta al plan gratuito, usuarios suspendidos al bajar de plan) y `feature/subscription-usage`
+  (`GET /subscriptions/usage` con el uso de cada límite del plan).
+- **Por hacer:** funciones prometidas que ningún código aplica todavía (alertas críticas en tiempo real, automatización,
+  integraciones externas), canales de alerta por plan, que el Administrador elija a quién suspender, pruebas
+  automáticas y CI con pruebas. El detalle está en `pendientes-plan-entitlements.md`.
+- Sensores IoT: fuera del alcance de esta versión.
 - Descartados por el equipo (un solo restaurante): Gamification Engine, Multi-Branch Consolidator y Account
   Deactivation Component del C4.
+
+---
+
+## 10. Flujo de trabajo (Git Flow)
+
+| Rama | Para qué | Sale de | Entra a |
+|---|---|---|---|
+| `main` | Lo que está publicado. Nunca se trabaja directo | — | — |
+| `develop` | Integración de lo que ya se revisó | `main` | `main` (versión) |
+| `feature/<contexto-o-tema>` | Un bounded context o un tema = una feature (`feature/iam`, `feature/stripe-payments`) | `develop` | `develop` por pull request |
+| `fix/<tema>` | Corrección no urgente | `develop` | `develop` |
+| `docs/<tema>`, `chore/<tema>` | Documentación y mantenimiento | `develop` | `develop` |
+| `hotfix/<tema>` | Error urgente en producción | `main` | `main` y `develop` |
+
+Reglas:
+1. Se crea la rama desde `develop` actualizado y se hacen **commits pequeños, uno por capa o por cambio** (dominio,
+   persistencia, aplicación, interfaz, textos), de modo que cada uno compile.
+2. Mensaje de commit convencional, en inglés e imperativo: `tipo(contexto): qué hace`.
+   Tipos usados: `feat`, `fix`, `docs`, `chore`, `build`, `refactor`, `test`. Ejemplo:
+   `feat(subscription-payments): apply verified Stripe webhooks once to start, change and end plans`.
+3. **Sin líneas `Co-Authored-By`** en los commits ni en las descripciones de los pull requests.
+4. Los commits se arman por nombre de archivo (`git add <archivos>`), nunca con `git add -A`, y no llevan secretos ni
+   archivos locales (`appsettings.Development.json`, `.env`).
+5. Se sube la rama (`git push -u origin <rama>`) y se abre un pull request hacia `develop`; se revisa y se fusiona. Nadie
+   hace push directo a `main` ni a `develop`.
+6. Cuando `develop` está listo para publicar, un pull request de `develop` a `main`. Render y, si está configurado,
+   Azure despliegan desde `main`.
+7. Cada cambio del modelo lleva su migración de EF Core (ver 6.1) en la misma rama.
+8. Cada feature se cierra con su revisión antes de abrir la siguiente.
