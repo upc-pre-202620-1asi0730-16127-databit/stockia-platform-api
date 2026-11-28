@@ -81,6 +81,7 @@ using DataBit.StockIA.Platform.SubscriptionPayments.Application.Internal.QuerySe
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Services;
 using DataBit.StockIA.Platform.SubscriptionPayments.Domain.Repositories;
 using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Payments;
+using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Pipeline.BackgroundServices;
 using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Pipeline.Filters;
 using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Persistence.EFC.Repositories;
 using DataBit.StockIA.Platform.SubscriptionPayments.Interfaces.ACL;
@@ -204,6 +205,8 @@ builder.Services.AddScoped<IProcessedPaymentEventRepository, ProcessedPaymentEve
 builder.Services.AddSingleton(StripeOptions.FromEnvironment());
 builder.Services.AddScoped<IPaymentGateway, StripePaymentGateway>();
 builder.Services.AddScoped<ISubscriptionCommandService, SubscriptionCommandService>();
+builder.Services.AddScoped<ISubscriptionLifecycleCommandService, SubscriptionLifecycleCommandService>();
+builder.Services.AddHostedService<SubscriptionLifecycleJob>();
 builder.Services.AddScoped<IPaymentEventCommandService, PaymentEventCommandService>();
 builder.Services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
 builder.Services.AddScoped<ISubscriptionContextFacade, SubscriptionContextFacade>();
