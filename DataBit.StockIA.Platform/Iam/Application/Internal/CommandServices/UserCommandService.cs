@@ -59,6 +59,13 @@ public class UserCommandService(
             await unitOfWork.CompleteAsync(cancellationToken);
         }
 
+        // A downgrade can leave more users than the plan allows: the ones beyond the limit cannot sign in (nothing is deleted).
+        var entitlements = await subscriptionContextFacade.GetEntitlements(user.RestaurantId, cancellationToken);
+        var team = await userRepository.FindAllByRestaurantIdAsync(user.RestaurantId, cancellationToken);
+        if (TeamSeatPolicy.IsSuspended(team, entitlements.MaxUsers, user.Id))
+            return Result<(User, string)>.Failure(IamError.AccountSuspended, localizer[nameof(IamError.AccountSuspended)],
+                new { maxUsers = entitlements.MaxUsers, plan = entitlements.PlanName });
+
         return Result<(User, string)>.Success((user, tokenService.GenerateToken(user)));
     }
 
