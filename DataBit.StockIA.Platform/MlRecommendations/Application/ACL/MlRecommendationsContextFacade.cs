@@ -18,6 +18,9 @@ public class MlRecommendationsContextFacade(IDemandForecastRepository repository
         return forecast == null ? null : ToSummary(forecast);
     }
 
+    public Task<int> CountForecastsSince(int restaurantId, DateTimeOffset since, CancellationToken cancellationToken) =>
+        repository.CountSinceAsync(restaurantId, since, cancellationToken);
+
     private static ForecastSummary ToSummary(DemandForecast forecast)
     {
         var dishes = forecast.DataPoints.GroupBy(point => point.DishName)

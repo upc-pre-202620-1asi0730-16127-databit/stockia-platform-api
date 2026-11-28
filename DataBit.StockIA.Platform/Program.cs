@@ -212,6 +212,7 @@ builder.Services.AddScoped<ISubscriptionLifecycleCommandService, SubscriptionLif
 builder.Services.AddHostedService<SubscriptionLifecycleJob>();
 builder.Services.AddScoped<IPaymentEventCommandService, PaymentEventCommandService>();
 builder.Services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
+builder.Services.AddScoped<IUsageQueryService, UsageQueryService>();
 builder.Services.AddScoped<ISubscriptionContextFacade, SubscriptionContextFacade>();
 
 // Stock Management

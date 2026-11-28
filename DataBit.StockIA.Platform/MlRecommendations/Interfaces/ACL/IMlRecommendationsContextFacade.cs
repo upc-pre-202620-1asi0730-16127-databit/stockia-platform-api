@@ -11,4 +11,7 @@ public interface IMlRecommendationsContextFacade
 {
     Task<ForecastSummary?> GetForecast(int restaurantId, int forecastId, CancellationToken cancellationToken);
     Task<ForecastSummary?> GetLatestForecast(int restaurantId, CancellationToken cancellationToken);
+
+    /// <summary>Forecasts generated since a moment (the month, for the plan quota) — Subscription &amp; Payments usage meters.</summary>
+    Task<int> CountForecastsSince(int restaurantId, DateTimeOffset since, CancellationToken cancellationToken);
 }

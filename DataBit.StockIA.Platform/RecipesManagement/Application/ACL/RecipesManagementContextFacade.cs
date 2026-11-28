@@ -40,6 +40,12 @@ public class RecipesManagementContextFacade(
             .ToList();
     }
 
+    public Task<int> CountRecipes(int restaurantId, CancellationToken cancellationToken) =>
+        recipeRepository.CountByRestaurantIdAsync(restaurantId, cancellationToken);
+
+    public Task<int> CountConfirmedSalesSince(int restaurantId, DateTimeOffset since, CancellationToken cancellationToken) =>
+        saleRepository.CountConfirmedSinceAsync(restaurantId, since, cancellationToken);
+
     public async Task<SalesSummary> GetSummary(int restaurantId, CancellationToken cancellationToken)
     {
         var sales = await saleRepository.FindAllByRestaurantIdAsync(restaurantId, cancellationToken: cancellationToken);
