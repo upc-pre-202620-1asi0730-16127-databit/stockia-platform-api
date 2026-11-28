@@ -20,6 +20,7 @@ public static class IamActionResultAssembler
     {
         IamError.InvalidCredentials => StatusCodes.Status401Unauthorized,
         IamError.AccountLocked => StatusCodes.Status423Locked,
+        IamError.AccountSuspended => StatusCodes.Status403Forbidden,
         IamError.InvalidResetCode => StatusCodes.Status422UnprocessableEntity,
         IamError.CurrentPasswordInvalid => StatusCodes.Status422UnprocessableEntity,
         IamError.SamePassword => StatusCodes.Status422UnprocessableEntity,
