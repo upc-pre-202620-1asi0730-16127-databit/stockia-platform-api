@@ -45,4 +45,7 @@ public interface IStockManagementContextFacade
     /// <summary>Stock used by sales between two local dates (inclusive) — Analytics &amp; Dashboard.</summary>
     Task<IReadOnlyList<StockConsumptionInfo>> GetConsumptions(int restaurantId, DateOnly from, DateOnly to,
         CancellationToken cancellationToken);
+
+    /// <summary>Supplies registered by the restaurant (what the plan caps) — Subscription &amp; Payments usage meters.</summary>
+    Task<int> CountInventoryItems(int restaurantId, CancellationToken cancellationToken);
 }
