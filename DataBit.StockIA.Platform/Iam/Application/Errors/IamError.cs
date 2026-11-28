@@ -5,6 +5,10 @@ public enum IamError
 {
     InvalidCredentials,
     AccountLocked,
+
+    /// <summary>The plan of the restaurant allows fewer users than it has, and this account is not among the ones kept.</summary>
+    AccountSuspended,
+
     InvalidResetCode,
     EmailAlreadyTaken,
     UserNotFound,

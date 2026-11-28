@@ -719,6 +719,10 @@ namespace DataBit.StockIA.Platform.Shared.Infrastructure.Persistence.EFC.Migrati
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("has_card_on_file");
 
+                    b.Property<DateTime?>("PastDueSince")
+                        .HasColumnType("date")
+                        .HasColumnName("past_due_since");
+
                     b.Property<string>("PaymentMethod")
                         .IsRequired()
                         .HasMaxLength(20)

@@ -74,6 +74,7 @@ using DataBit.StockIA.Platform.StockManagement.Application.Services;
 using DataBit.StockIA.Platform.StockManagement.Domain.Repositories;
 using DataBit.StockIA.Platform.StockManagement.Infrastructure.Persistence.EFC.Repositories;
 using DataBit.StockIA.Platform.StockManagement.Interfaces.ACL;
+using DataBit.StockIA.Platform.Iam.Infrastructure.Pipeline.Filters;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.ACL;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Internal.CommandServices;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Internal.OutboundServices;
@@ -81,6 +82,7 @@ using DataBit.StockIA.Platform.SubscriptionPayments.Application.Internal.QuerySe
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Services;
 using DataBit.StockIA.Platform.SubscriptionPayments.Domain.Repositories;
 using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Payments;
+using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Pipeline.BackgroundServices;
 using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Pipeline.Filters;
 using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Persistence.EFC.Repositories;
 using DataBit.StockIA.Platform.SubscriptionPayments.Interfaces.ACL;
@@ -98,6 +100,8 @@ builder.Services.AddControllers(options =>
         options.Conventions.Add(new KebabCaseRouteNamingConvention());
         // Incomplete subscriptions (card or payment not confirmed at Stripe) cannot use the platform.
         options.Filters.Add<RequireActiveSubscriptionFilter>();
+        // Users beyond the team size of the plan (after a downgrade) are suspended, even with a token issued before.
+        options.Filters.Add<RequireTeamSeatFilter>();
     })
     .AddDataAnnotationsLocalization(options =>
         options.DataAnnotationLocalizerProvider = (_, factory) => factory.Create(typeof(SharedResource)))
@@ -204,6 +208,8 @@ builder.Services.AddScoped<IProcessedPaymentEventRepository, ProcessedPaymentEve
 builder.Services.AddSingleton(StripeOptions.FromEnvironment());
 builder.Services.AddScoped<IPaymentGateway, StripePaymentGateway>();
 builder.Services.AddScoped<ISubscriptionCommandService, SubscriptionCommandService>();
+builder.Services.AddScoped<ISubscriptionLifecycleCommandService, SubscriptionLifecycleCommandService>();
+builder.Services.AddHostedService<SubscriptionLifecycleJob>();
 builder.Services.AddScoped<IPaymentEventCommandService, PaymentEventCommandService>();
 builder.Services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
 builder.Services.AddScoped<ISubscriptionContextFacade, SubscriptionContextFacade>();

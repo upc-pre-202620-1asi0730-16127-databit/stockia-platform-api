@@ -10,6 +10,9 @@
   <data name="AccountLocked" xml:space="preserve">
     <value>Your account is locked for {0} more minute(s) after 5 wrong passwords. Try again later or reset your password.</value>
   </data>
+  <data name="AccountSuspended" xml:space="preserve">
+    <value>Your account is suspended because the plan of your restaurant allows fewer users. Ask the Administrator to upgrade the plan.</value>
+  </data>
   <data name="InvalidResetCode" xml:space="preserve">
     <value>The recovery link is not valid or has expired. Request a new one.</value>
   </data>

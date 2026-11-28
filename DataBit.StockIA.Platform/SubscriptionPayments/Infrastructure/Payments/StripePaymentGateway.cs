@@ -89,10 +89,19 @@ public class StripePaymentGateway(StripeOptions options, ILogger<StripePaymentGa
         });
     }
 
+    /// <remarks>A subscription that no longer exists at Stripe is already ended, so cancelling it again is not an error.</remarks>
     public async Task CancelSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken) =>
         await Call(async client =>
         {
-            await new SubscriptionService(client).CancelAsync(subscriptionId, cancellationToken: cancellationToken);
+            try
+            {
+                await new SubscriptionService(client).CancelAsync(subscriptionId, cancellationToken: cancellationToken);
+            }
+            catch (StripeException exception) when (exception.StripeError?.Code == "resource_missing")
+            {
+                logger.LogInformation("Stripe subscription {SubscriptionId} was already ended", subscriptionId);
+            }
+
             return string.Empty;
         });
 
@@ -102,7 +111,7 @@ public class StripePaymentGateway(StripeOptions options, ILogger<StripePaymentGa
             var session = await new Stripe.BillingPortal.SessionService(client).CreateAsync(new Stripe.BillingPortal.SessionCreateOptions
             {
                 Customer = customerId,
-                ReturnUrl = $"{options.WebAppBaseUrl}/settings/plans"
+                ReturnUrl = $"{options.WebAppBaseUrl}/app/settings/plans"
             }, cancellationToken: cancellationToken);
             return session.Url;
         });

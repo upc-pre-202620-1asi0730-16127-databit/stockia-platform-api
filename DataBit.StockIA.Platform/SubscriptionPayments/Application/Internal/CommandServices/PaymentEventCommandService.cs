@@ -141,10 +141,11 @@ public class PaymentEventCommandService(
 
         var plan = paymentEvent.PlanId is { } planId ? await planRepository.FindByIdAsync(planId, cancellationToken) : null;
         var planId2 = plan is { IsFree: false } ? plan.Id : subscription.PlanId;
+        var pastDueSince = subscription.PastDueSince; // StartPaidPlan clears it: keep the first failure so the grace clock is not restarted.
         subscription.StartPaidPlan(planId2, paymentEvent.BillingInterval ?? subscription.BillingInterval, paymentEvent.SubscriptionId!,
                 paymentEvent.PeriodEnd ?? subscription.RenewalDate)
             .UpdatePeriod(paymentEvent.PeriodEnd ?? subscription.RenewalDate, paymentEvent.CancelAtPeriodEnd);
-        if (paymentEvent.SubscriptionState == ProviderSubscriptionState.PastDue) subscription.MarkPastDue();
+        if (paymentEvent.SubscriptionState == ProviderSubscriptionState.PastDue) subscription.MarkPastDue(pastDueSince ?? clock.Today);
         subscriptionRepository.Update(subscription);
     }
 
@@ -178,7 +179,7 @@ public class PaymentEventCommandService(
                 clock.Now.ToUniversalTime()), cancellationToken);
 
         if (paid) subscription.MarkPaid();
-        else subscription.MarkPastDue();
+        else subscription.MarkPastDue(clock.Today);
         subscriptionRepository.Update(subscription);
     }
 

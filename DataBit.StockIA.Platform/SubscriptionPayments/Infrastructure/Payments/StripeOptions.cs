@@ -35,6 +35,6 @@ public class StripeOptions
     public string? PriceIdOf(Plan plan, BillingInterval interval) =>
         Environment.GetEnvironmentVariable(PriceVariableOf(plan, interval)) is { Length: > 0 } id ? id : null;
 
-    public string SuccessUrl => $"{WebAppBaseUrl}/settings/plans?checkout=success";
-    public string CancelUrl => $"{WebAppBaseUrl}/settings/plans?checkout=cancel";
+    public string SuccessUrl => $"{WebAppBaseUrl}/app/settings/plans?checkout=success";
+    public string CancelUrl => $"{WebAppBaseUrl}/app/settings/plans?checkout=cancel";
 }
