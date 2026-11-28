@@ -18,6 +18,12 @@ public class RestaurantSubscription(int restaurantId, int planId) : IAuditableEn
     /// <summary>Months covered by one annual payment.</summary>
     public const int AnnualBillingPeriodMonths = 12;
 
+    /// <summary>Days a restaurant keeps its paid plan after a failed payment, while Stripe retries the charge.</summary>
+    public const int GracePeriodDays = 7;
+
+    /// <summary>Days after the end of a paid period that Stripe may take to confirm the cancellation before the platform acts alone.</summary>
+    public const int CancellationToleranceDays = 2;
+
     public RestaurantSubscription() : this(0, 0)
     {
     }
@@ -38,6 +44,9 @@ public class RestaurantSubscription(int restaurantId, int planId) : IAuditableEn
 
     /// <summary>The restaurant asked to cancel: the paid plan lasts until <see cref="RenewalDate" />.</summary>
     public bool CancelAtPeriodEnd { get; private set; }
+
+    /// <summary>Day the last payment failed; null while the payments are up to date. The grace period counts from here.</summary>
+    public DateOnly? PastDueSince { get; private set; }
 
     /// <summary>A card is saved in Stripe (validated, not charged on the free plan).</summary>
     public bool HasCardOnFile { get; private set; }
@@ -66,6 +75,7 @@ public class RestaurantSubscription(int restaurantId, int planId) : IAuditableEn
         PaymentMethod = paymentMethod;
         BillingInterval = billingInterval;
         Status = SubscriptionStatus.Active;
+        PastDueSince = null;
         CancelAtPeriodEnd = false;
         RenewalDate = billingInterval == BillingInterval.Annual ? today.AddMonths(AnnualBillingPeriodMonths) : today.AddDays(BillingPeriodDays);
         return this;
@@ -94,6 +104,7 @@ public class RestaurantSubscription(int restaurantId, int planId) : IAuditableEn
         StripeSubscriptionId = stripeSubscriptionId;
         RenewalDate = renewalDate;
         Status = SubscriptionStatus.Active;
+        PastDueSince = null;
         CancelAtPeriodEnd = false;
         HasCardOnFile = true;
         PaymentMethod = PaymentMethod.Stripe;
@@ -107,18 +118,41 @@ public class RestaurantSubscription(int restaurantId, int planId) : IAuditableEn
         return this;
     }
 
-    /// <summary>The last invoice failed: the plan stays until the grace period of the lifecycle ends (phase 4).</summary>
-    public RestaurantSubscription MarkPastDue()
+    /// <summary>
+    ///     The last invoice failed: the plan stays during the grace period. Only the first failure starts the clock, so
+    ///     Stripe's retries do not extend it.
+    /// </summary>
+    public RestaurantSubscription MarkPastDue(DateOnly today)
     {
-        if (Status == SubscriptionStatus.Active) Status = SubscriptionStatus.PastDue;
+        if (Status != SubscriptionStatus.Active) return this;
+        Status = SubscriptionStatus.PastDue;
+        PastDueSince = today;
         return this;
     }
 
     public RestaurantSubscription MarkPaid()
     {
-        if (Status == SubscriptionStatus.PastDue) Status = SubscriptionStatus.Active;
+        if (Status != SubscriptionStatus.PastDue) return this;
+        Status = SubscriptionStatus.Active;
+        PastDueSince = null;
         return this;
     }
+
+    /// <summary>Last day the paid plan is kept after a failed payment.</summary>
+    public DateOnly? GraceEndsOn => PastDueSince?.AddDays(GracePeriodDays);
+
+    /// <summary>The grace period after a failed payment is over: the paid plan no longer applies.</summary>
+    public bool IsGraceExpired(DateOnly today) => Status == SubscriptionStatus.PastDue && GraceEndsOn is { } endsOn && today > endsOn;
+
+    /// <summary>
+    ///     The restaurant asked to cancel and the paid period is over, but the cancellation never arrived from Stripe (a lost
+    ///     webhook): the plan must end anyway.
+    /// </summary>
+    public bool IsCancellationOverdue(DateOnly today) =>
+        StripeSubscriptionId != null && CancelAtPeriodEnd && today > RenewalDate.AddDays(CancellationToleranceDays);
+
+    /// <summary>A paid plan that has to go back to the free plan today.</summary>
+    public bool MustLeavePaidPlan(DateOnly today) => StripeSubscriptionId != null && (IsGraceExpired(today) || IsCancellationOverdue(today));
 
     /// <summary>
     ///     Back to the free plan. Nothing is deleted: the entitlements of the free plan apply from the next request.
@@ -130,6 +164,7 @@ public class RestaurantSubscription(int restaurantId, int planId) : IAuditableEn
         BillingInterval = BillingInterval.Monthly;
         StripeSubscriptionId = null;
         CancelAtPeriodEnd = false;
+        PastDueSince = null;
         Status = HasCardOnFile ? SubscriptionStatus.Active : SubscriptionStatus.Incomplete;
         RenewalDate = today.AddDays(BillingPeriodDays);
         return this;
