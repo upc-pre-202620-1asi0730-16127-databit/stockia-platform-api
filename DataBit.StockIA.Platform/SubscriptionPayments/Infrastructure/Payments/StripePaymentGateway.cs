@@ -102,7 +102,7 @@ public class StripePaymentGateway(StripeOptions options, ILogger<StripePaymentGa
             var session = await new Stripe.BillingPortal.SessionService(client).CreateAsync(new Stripe.BillingPortal.SessionCreateOptions
             {
                 Customer = customerId,
-                ReturnUrl = $"{options.WebAppBaseUrl}/settings/plans"
+                ReturnUrl = $"{options.WebAppBaseUrl}/app/settings/plans"
             }, cancellationToken: cancellationToken);
             return session.Url;
         });
