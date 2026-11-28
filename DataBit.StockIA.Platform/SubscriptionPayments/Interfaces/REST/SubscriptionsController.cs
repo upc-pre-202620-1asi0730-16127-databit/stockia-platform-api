@@ -25,6 +25,7 @@ namespace DataBit.StockIA.Platform.SubscriptionPayments.Interfaces.REST;
 public class SubscriptionsController(
     ISubscriptionCommandService subscriptionCommandService,
     ISubscriptionQueryService subscriptionQueryService,
+    IUsageQueryService usageQueryService,
     ICurrentUserAccessor currentUser,
     ProblemDetailsFactory problemDetailsFactory) : ControllerBase
 {
@@ -36,6 +37,17 @@ public class SubscriptionsController(
         var subscription = await subscriptionQueryService.Handle(
             new GetSubscriptionByRestaurantIdQuery(currentUser.CurrentRestaurantId!.Value), cancellationToken);
         return subscription == null ? NotFound() : Ok(SubscriptionResourceFromEntityAssembler.ToResourceFromEntity(subscription));
+    }
+
+    /// <summary>What the restaurant has used of each plan cap (users, supplies, dishes, sales and forecasts of the month).</summary>
+    [HttpGet("usage")]
+    [EndpointSummary("Get the current use of the plan limits")]
+    [EndpointName("GetPlanUsage")]
+    [ProducesResponseType(typeof(PlanUsageResource), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetUsage(CancellationToken cancellationToken)
+    {
+        var usage = await usageQueryService.Handle(new GetPlanUsageQuery(currentUser.CurrentRestaurantId!.Value), cancellationToken);
+        return Ok(PlanUsageResourceFromValueObjectAssembler.ToResource(usage));
     }
 
     /// <summary>

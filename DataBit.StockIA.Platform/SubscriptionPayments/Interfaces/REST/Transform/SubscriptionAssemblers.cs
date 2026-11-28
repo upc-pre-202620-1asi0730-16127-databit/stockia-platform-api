@@ -33,6 +33,14 @@ public static class SubscriptionResourceFromEntityAssembler
         subscription.PaymentMethod.ToCode(), subscription.BillingInterval.ToCode(), subscription.HasCardOnFile, subscription.CancelAtPeriodEnd);
 }
 
+public static class PlanUsageResourceFromValueObjectAssembler
+{
+    public static PlanUsageResource ToResource(PlanUsage usage) => new(ToResource(usage.Users), ToResource(usage.InventoryItems),
+        ToResource(usage.Recipes), ToResource(usage.SalesThisMonth), ToResource(usage.ForecastsThisMonth));
+
+    private static UsageMeterResource ToResource(UsageMeter meter) => new(meter.Used, meter.Limit);
+}
+
 public static class SubscriptionActionResultAssembler
 {
     public static IActionResult ToActionResult(Result result, ProblemDetailsFactory factory, Func<IActionResult> onSuccess) =>
