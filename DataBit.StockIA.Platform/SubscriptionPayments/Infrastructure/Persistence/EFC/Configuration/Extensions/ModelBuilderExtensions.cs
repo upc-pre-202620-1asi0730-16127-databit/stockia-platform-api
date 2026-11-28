@@ -52,6 +52,7 @@ public static class ModelBuilderExtensions
             entity.HasIndex(subscription => subscription.StripeCustomerId);
             entity.HasIndex(subscription => subscription.StripeSubscriptionId);
             entity.Property(subscription => subscription.RenewalDate).HasDateOnlyConversion();
+            entity.Property(subscription => subscription.PastDueSince).HasDateOnlyConversion();
             entity.HasOne<Plan>().WithMany().HasForeignKey(subscription => subscription.PlanId).OnDelete(DeleteBehavior.Restrict);
         });
 
