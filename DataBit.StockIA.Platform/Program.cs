@@ -74,6 +74,7 @@ using DataBit.StockIA.Platform.StockManagement.Application.Services;
 using DataBit.StockIA.Platform.StockManagement.Domain.Repositories;
 using DataBit.StockIA.Platform.StockManagement.Infrastructure.Persistence.EFC.Repositories;
 using DataBit.StockIA.Platform.StockManagement.Interfaces.ACL;
+using DataBit.StockIA.Platform.Iam.Infrastructure.Pipeline.Filters;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.ACL;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Internal.CommandServices;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Internal.OutboundServices;
@@ -99,6 +100,8 @@ builder.Services.AddControllers(options =>
         options.Conventions.Add(new KebabCaseRouteNamingConvention());
         // Incomplete subscriptions (card or payment not confirmed at Stripe) cannot use the platform.
         options.Filters.Add<RequireActiveSubscriptionFilter>();
+        // Users beyond the team size of the plan (after a downgrade) are suspended, even with a token issued before.
+        options.Filters.Add<RequireTeamSeatFilter>();
     })
     .AddDataAnnotationsLocalization(options =>
         options.DataAnnotationLocalizerProvider = (_, factory) => factory.Create(typeof(SharedResource)))
