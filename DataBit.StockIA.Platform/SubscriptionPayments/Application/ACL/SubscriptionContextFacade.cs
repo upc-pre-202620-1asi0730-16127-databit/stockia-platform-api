@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Localization;
+using DataBit.StockIA.Platform.Shared.Application;
 using DataBit.StockIA.Platform.Shared.Application.Errors;
 using DataBit.StockIA.Platform.SubscriptionPayments.Application.Services;
 using DataBit.StockIA.Platform.SubscriptionPayments.Domain.Model.Aggregates;
@@ -15,6 +16,7 @@ public class SubscriptionContextFacade(
     ISubscriptionCommandService subscriptionCommandService,
     ISubscriptionRepository subscriptionRepository,
     IPlanRepository planRepository,
+    IRestaurantClock clock,
     IStringLocalizer<SubscriptionPaymentsMessages> localizer) : ISubscriptionContextFacade
 {
     private const string FallbackPlanName = "Essential";
@@ -69,11 +71,17 @@ public class SubscriptionContextFacade(
             new { feature = feature.ToString(), limit = (int?)null, current = (int?)null, requiredPlan = required?.Name });
     }
 
-    /// <summary>The plan of the subscription, or the free plan when the restaurant has none.</summary>
+    /// <summary>
+    ///     The plan the restaurant may use today: the one of its subscription, or the free plan when it has none or when its
+    ///     paid time is over (grace period after a failed payment, overdue cancellation). Applying this on every check means
+    ///     the plan drops on time even if the lifecycle job has not run yet.
+    /// </summary>
     private async Task<Plan?> PlanOfAsync(int restaurantId, CancellationToken cancellationToken)
     {
         var subscription = await subscriptionRepository.FindByRestaurantIdAsync(restaurantId, cancellationToken);
-        var plan = subscription == null ? null : await planRepository.FindByIdAsync(subscription.PlanId, cancellationToken);
+        var plan = subscription == null || subscription.MustLeavePaidPlan(clock.Today)
+            ? null
+            : await planRepository.FindByIdAsync(subscription.PlanId, cancellationToken);
         return plan ?? await planRepository.FindFreePlanAsync(cancellationToken);
     }
 }
