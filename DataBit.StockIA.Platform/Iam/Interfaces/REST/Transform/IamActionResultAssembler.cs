@@ -1,3 +1,4 @@
+using DataBit.StockIA.Platform.Shared.Application.Errors;
 using Microsoft.AspNetCore.Mvc;
 using DataBit.StockIA.Platform.Iam.Application.Errors;
 using DataBit.StockIA.Platform.Shared.Application.Patterns;
@@ -19,6 +20,7 @@ public static class IamActionResultAssembler
     {
         IamError.InvalidCredentials => StatusCodes.Status401Unauthorized,
         IamError.AccountLocked => StatusCodes.Status423Locked,
+        IamError.AccountSuspended => StatusCodes.Status403Forbidden,
         IamError.InvalidResetCode => StatusCodes.Status422UnprocessableEntity,
         IamError.CurrentPasswordInvalid => StatusCodes.Status422UnprocessableEntity,
         IamError.SamePassword => StatusCodes.Status422UnprocessableEntity,
@@ -26,6 +28,7 @@ public static class IamActionResultAssembler
         IamError.LastAdministrator => StatusCodes.Status409Conflict,
         IamError.CannotRemoveYourself => StatusCodes.Status409Conflict,
         IamError.UserNotFound => StatusCodes.Status404NotFound,
+        PlanAccessError.PlanLimitReached or PlanAccessError.FeatureNotInPlan => StatusCodes.Status402PaymentRequired,
         _ => StatusCodes.Status500InternalServerError
     };
 }

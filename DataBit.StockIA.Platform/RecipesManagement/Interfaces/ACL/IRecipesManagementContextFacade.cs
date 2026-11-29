@@ -25,4 +25,10 @@ public interface IRecipesManagementContextFacade
     Task<SalesSummary> GetSummary(int restaurantId, CancellationToken cancellationToken);
 
     Task<SalesPeriodSummary> GetSalesBetween(int restaurantId, DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    /// <summary>Dishes registered by the restaurant (what the plan caps) — Subscription &amp; Payments usage meters.</summary>
+    Task<int> CountRecipes(int restaurantId, CancellationToken cancellationToken);
+
+    /// <summary>Confirmed sales since a moment (the month, for the plan quota) — Subscription &amp; Payments usage meters.</summary>
+    Task<int> CountConfirmedSalesSince(int restaurantId, DateTimeOffset since, CancellationToken cancellationToken);
 }

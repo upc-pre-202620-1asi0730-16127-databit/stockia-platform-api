@@ -1,3 +1,4 @@
+using DataBit.StockIA.Platform.SubscriptionPayments.Infrastructure.Pipeline.Filters;
 using System.Net.Mime;
 using Microsoft.AspNetCore.Mvc;
 using DataBit.StockIA.Platform.Iam.Infrastructure.Pipeline.Middleware.Attributes;
@@ -15,6 +16,7 @@ namespace DataBit.StockIA.Platform.SubscriptionPayments.Interfaces.REST;
 
 /// <summary>Subscription type and Upgrade plan: Administrator only.</summary>
 [Authorize]
+[AllowIncompleteSubscription]
 [RequireRole("ADMIN")]
 [ApiController]
 [Route("api/v1/[controller]")]
@@ -23,6 +25,7 @@ namespace DataBit.StockIA.Platform.SubscriptionPayments.Interfaces.REST;
 public class SubscriptionsController(
     ISubscriptionCommandService subscriptionCommandService,
     ISubscriptionQueryService subscriptionQueryService,
+    IUsageQueryService usageQueryService,
     ICurrentUserAccessor currentUser,
     ProblemDetailsFactory problemDetailsFactory) : ControllerBase
 {
@@ -36,19 +39,49 @@ public class SubscriptionsController(
         return subscription == null ? NotFound() : Ok(SubscriptionResourceFromEntityAssembler.ToResourceFromEntity(subscription));
     }
 
-    /// <summary>Chooses or changes the plan (simulated Stripe / PayPal checkout).</summary>
-    [HttpPost]
-    [EndpointSummary("Choose a plan")]
-    [EndpointName("ChangePlan")]
-    public async Task<IActionResult> ChangePlan([FromBody] ChangePlanResource resource, CancellationToken cancellationToken)
+    /// <summary>What the restaurant has used of each plan cap (users, supplies, dishes, sales and forecasts of the month).</summary>
+    [HttpGet("usage")]
+    [EndpointSummary("Get the current use of the plan limits")]
+    [EndpointName("GetPlanUsage")]
+    [ProducesResponseType(typeof(PlanUsageResource), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetUsage(CancellationToken cancellationToken)
     {
-        if (!EnumCode.TryParse<PaymentMethod>(resource.PaymentMethod, out var paymentMethod))
-            return BadRequest(problemDetailsFactory.CreateProblemDetails(StatusCodes.Status400BadRequest, "InvalidPaymentMethod",
-                "The payment method must be STRIPE or PAYPAL."));
+        var usage = await usageQueryService.Handle(new GetPlanUsageQuery(currentUser.CurrentRestaurantId!.Value), cancellationToken);
+        return Ok(PlanUsageResourceFromValueObjectAssembler.ToResource(usage));
+    }
+
+    /// <summary>
+    ///     Starts a plan at Stripe. Returns the Stripe URL to redirect the user to (card setup for the free plan, payment for a
+    ///     paid plan). A null URL means the change was applied in place. The plan never changes from this call alone: a paid
+    ///     plan starts when the Stripe webhook confirms the payment.
+    /// </summary>
+    [HttpPost("checkout-sessions")]
+    [EndpointSummary("Start the card setup or the payment of a plan at Stripe")]
+    [EndpointName("CreateCheckoutSession")]
+    [ProducesResponseType(typeof(CheckoutSessionResource), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CreateCheckoutSession([FromBody] CreateCheckoutSessionResource resource, CancellationToken cancellationToken)
+    {
+        var billingInterval = BillingInterval.Monthly;
+        if (resource.BillingInterval != null && !EnumCode.TryParse(resource.BillingInterval, out billingInterval))
+            return BadRequest(problemDetailsFactory.CreateProblemDetails(StatusCodes.Status400BadRequest, "InvalidBillingInterval",
+                "The billing interval must be MONTHLY or ANNUAL."));
 
         var result = await subscriptionCommandService.Handle(
-            new ChangePlanCommand(currentUser.CurrentRestaurantId!.Value, resource.PlanId, paymentMethod), cancellationToken);
+            new CreateCheckoutSessionCommand(currentUser.CurrentRestaurantId!.Value, resource.PlanId, billingInterval), cancellationToken);
         return SubscriptionActionResultAssembler.ToActionResult(result, problemDetailsFactory,
-            subscription => Ok(SubscriptionResourceFromEntityAssembler.ToResourceFromEntity(subscription)));
+            link => Ok(new CheckoutSessionResource(link.Url)));
+    }
+
+    /// <summary>Stripe Customer Portal: change the card or cancel the paid plan.</summary>
+    [HttpPost("portal-session")]
+    [EndpointSummary("Open the Stripe billing portal")]
+    [EndpointName("CreatePortalSession")]
+    [ProducesResponseType(typeof(CheckoutSessionResource), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CreatePortalSession(CancellationToken cancellationToken)
+    {
+        var result = await subscriptionCommandService.Handle(new CreatePortalSessionCommand(currentUser.CurrentRestaurantId!.Value),
+            cancellationToken);
+        return SubscriptionActionResultAssembler.ToActionResult(result, problemDetailsFactory,
+            link => Ok(new CheckoutSessionResource(link.Url)));
     }
 }

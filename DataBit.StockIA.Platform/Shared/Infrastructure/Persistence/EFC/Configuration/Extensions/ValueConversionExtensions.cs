@@ -29,6 +29,14 @@ public static class ValueConversionExtensions
             .HasColumnType("date");
     }
 
+    /// <summary>Same conversion for an optional date (the column accepts null).</summary>
+    public static PropertyBuilder<DateOnly?> HasDateOnlyConversion(this PropertyBuilder<DateOnly?> builder)
+    {
+        return builder.HasConversion(date => date.HasValue ? date.Value.ToDateTime(TimeOnly.MinValue) : (DateTime?)null,
+                date => date.HasValue ? DateOnly.FromDateTime(date.Value) : (DateOnly?)null)
+            .HasColumnType("date");
+    }
+
     /// <summary>A short list of strings stored as a JSON array in one text column.</summary>
     public static PropertyBuilder<List<string>> HasStringListConversion(this PropertyBuilder<List<string>> builder)
     {

@@ -10,6 +10,9 @@
   <data name="AccountLocked" xml:space="preserve">
     <value>Tu cuenta está bloqueada {0} minuto(s) más por 5 contraseñas incorrectas. Inténtalo más tarde o recupera tu contraseña.</value>
   </data>
+  <data name="AccountSuspended" xml:space="preserve">
+    <value>Tu cuenta está suspendida porque el plan de tu restaurante permite menos usuarios. Pide al Administrador que mejore el plan.</value>
+  </data>
   <data name="InvalidResetCode" xml:space="preserve">
     <value>El enlace de recuperación no es válido o ya venció. Solicita uno nuevo.</value>
   </data>

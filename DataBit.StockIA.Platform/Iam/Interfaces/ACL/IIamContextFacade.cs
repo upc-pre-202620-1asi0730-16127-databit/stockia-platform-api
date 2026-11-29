@@ -11,4 +11,7 @@ public interface IIamContextFacade
     /// <summary>Creates the owner (first Administrator) of a new restaurant; null when the email is already registered.</summary>
     Task<IamAccountInfo?> CreateOwnerAccount(string fullName, string email, string password, int restaurantId,
         CancellationToken cancellationToken);
+
+    /// <summary>Accounts of the restaurant (suspended ones included) — Subscription &amp; Payments usage meters.</summary>
+    Task<int> CountUsers(int restaurantId, CancellationToken cancellationToken);
 }

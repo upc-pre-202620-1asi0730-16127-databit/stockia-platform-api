@@ -21,4 +21,7 @@ public class IamContextFacade(IUserRepository userRepository, IUserCommandServic
         var (user, token) = result.Value;
         return new IamAccountInfo(user.Id, user.FullName, user.Email, user.Role.ToCode(), token);
     }
+
+    public Task<int> CountUsers(int restaurantId, CancellationToken cancellationToken) =>
+        userRepository.CountByRestaurantIdAsync(restaurantId, cancellationToken);
 }

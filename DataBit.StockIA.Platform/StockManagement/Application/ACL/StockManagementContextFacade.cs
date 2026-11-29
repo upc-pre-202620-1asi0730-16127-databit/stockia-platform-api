@@ -44,6 +44,9 @@ public class StockManagementContextFacade(
             : [new ShortageInfo(string.Empty, string.Empty, "NOT_FOUND", "0", "0", "0")];
     }
 
+    public Task<int> CountInventoryItems(int restaurantId, CancellationToken cancellationToken) =>
+        inventoryItemRepository.CountByRestaurantIdAsync(restaurantId, cancellationToken);
+
     public async Task<IReadOnlyList<InventoryLotInfo>> GetInventory(int restaurantId, CancellationToken cancellationToken)
     {
         var items = await inventoryItemRepository.FindAllByRestaurantIdAsync(restaurantId, cancellationToken);
