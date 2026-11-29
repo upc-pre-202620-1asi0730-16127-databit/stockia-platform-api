@@ -95,7 +95,7 @@ Detalles técnicos:
 
 Todas las rutas empiezan por `/api/v1` y siguen la convención kebab-case. Salvo las públicas, requieren
 `Authorization: Bearer <token>`. **ADMIN** = solo Administrador (el Empleado recibe 403).
-Documentación interactiva: **`http://localhost:5000/scalar`** (OpenAPI en `/openapi/v1.json`; `/swagger` redirige ahí).
+Referencia interactiva de los endpoints: **Scalar** en `http://localhost:5000/scalar` en local y en `https://<servicio>.onrender.com/scalar` en Render (documento OpenAPI en `/openapi/v1.json`; `/` y `/swagger` redirigen a Scalar). Para probar endpoints protegidos, inicia sesión con `POST /authentication/sign-in` y pega el token en el esquema *Bearer* de Scalar.
 
 | Contexto | Método y ruta | Acceso | Descripción |
 |---|---|---|---|
@@ -113,6 +113,7 @@ Documentación interactiva: **`http://localhost:5000/scalar`** (OpenAPI en `/ope
 | Subscription & Payments | `GET /plans` | Pública | Planes (Essential, Starter, Professional) con precios mensual y anual, y sus límites y funciones (`entitlements`) |
 | Subscription & Payments | `GET /subscriptions/current` | ADMIN | Plan actual: estado (`ACTIVE`, `PAST_DUE`, `CANCELED`, `INCOMPLETE`), intervalo, tarjeta guardada y cancelación pendiente |
 | Subscription & Payments | `POST /subscriptions/checkout-sessions` | ADMIN | `{planId, billingInterval}` devuelve `{url}` de Stripe Checkout (guardar tarjeta en el plan gratuito, pago en los de pago); con `url: null` el cambio se aplicó sin salir. **Nunca activa un plan por sí sola** |
+| Subscription & Payments | `GET /subscriptions/usage` | ADMIN | Cuánto usa el restaurante de cada límite de su plan (usuarios, insumos, platos, ventas y pronósticos del mes) |
 | Subscription & Payments | `POST /subscriptions/portal-session` | ADMIN | URL del portal de facturación de Stripe (cambiar tarjeta, cancelar) |
 | Subscription & Payments | `POST /webhooks/stripe` | Pública, con firma | Eventos de Stripe: verifica la firma y aplica cada evento una sola vez |
 | Stock Management | `GET/POST /inventory-items`, `GET/PUT/DELETE /inventory-items/{id}` | Usuario | Insumos (lotes) |
@@ -160,6 +161,8 @@ Un restaurante con la suscripción `INCOMPLETE` recibe **402 `SubscriptionRequir
 - **Planes y límites:** Essential (gratis): 1 usuario, 50 insumos, 10 platos, 100 ventas al mes, sin pronósticos. Starter (S/ 39): 5 usuarios, 50 platos, 30 pronósticos al mes y reportes de sostenibilidad. Professional (S/ 79): sin topes y con todas las funciones. El plan anual tiene 30 % de descuento.
 - **Pagos con Stripe:** las tarjetas se escriben en páginas de Stripe, la plataforma nunca las ve. Un plan de pago empieza, cambia o termina **solo por el webhook firmado** de Stripe; cada evento se aplica una vez (idempotencia) y las facturas quedan en `payment_transactions`.
 - **Bajar de plan:** nunca se borra nada. Bajar a Essential cancela la suscripción en Stripe de inmediato, sin reembolso.
+- **Pago fallido:** la suscripción pasa a `PAST_DUE` y conserva el plan durante una gracia de 7 días (los reintentos de Stripe no la extienden). Al terminar, vuelve a Essential. Una tarea en segundo plano (`Subscriptions:LifecycleIntervalMinutes`, 60 por defecto) revisa esto y también las cancelaciones que Stripe nunca confirmó.
+- **Usuarios de más:** si el plan permite menos usuarios que los que hay, conservan el acceso los Administradores y luego los empleados más antiguos; los demás reciben 403 `AccountSuspended` (no se borran y vuelven al subir de plan).
 
 ---
 
@@ -197,7 +200,7 @@ ConnectionStrings__DefaultConnection="server=127.0.0.1;port=3306;user=root;passw
 | `STOCKIA_CORS_ORIGINS` | `https://stockia.vercel.app` | Orígenes extra (separados por coma) |
 | `Iam__PasswordReset__ResetLinkBaseUrl` | `https://stockia.vercel.app` | Dominio de la Web App para el enlace del correo |
 | `Iam__PasswordReset__ExposeSimulatedEmail` | `false` | `true` solo en demos: la API devuelve la copia del correo simulado |
-| `PORT` | `8080` | Puerto (Azure, Render y similares) |
+| `PORT` | `8080` | Puerto (Render lo define solo; el `Dockerfile` escucha en `8080`) |
 | `STOCKIA_STRIPE_SECRET_KEY` | `sk_test_...` | Clave secreta de Stripe (modo test mientras no haya cobros reales) |
 | `STOCKIA_STRIPE_WEBHOOK_SECRET` | `whsec_...` | Secreto de firma del webhook: el de la CLI en local, el del destino de webhook en la nube |
 | `STOCKIA_WEBAPP_URL` | `https://stockia.vercel.app` | URL de la Web App (con su subruta si la tiene, sin `/` final): a ella vuelve Stripe |
@@ -252,8 +255,7 @@ Workflows de GitHub Actions:
 - **`ci.yml`** (cada push/PR): compila la solución en Release.
 - **`ef-migrations.yml`**: crea una migración y la sube a la misma rama (ver 6.1).
 - **`ml.yml`** (cambios en `ml/` o a mano): pruebas del pipeline y reentrenamiento con clima real.
-- **`deploy-azure.yml`** (push a `main`): publica en Azure App Service **solo si** existen el secreto
-  `AZURE_WEBAPP_PUBLISH_PROFILE` y la variable `AZURE_WEBAPP_NAME`; sin ellos avisa y termina sin desplegar.
+- **`deploy-render.yml`** (push a `main` o a mano): compila, llama al *Deploy Hook* de Render y espera a que la API responda (ver 8). Si falta la variable `RENDER_SERVICE_URL` el trabajo se omite.
 
 ### 6.1 Migraciones
 
@@ -370,21 +372,31 @@ nuevo hay que subir `model_version` y revisar que `metrics.json` siga mejor que 
 
 ---
 
-## 8. Despliegue
-
-### 8.1 Render (API) + MySQL en la nube (referencia actual)
+## 8. Despliegue en Render
 
 | Pieza | Servicio |
 |---|---|
 | API | Render, Web Service con el `Dockerfile` de la raíz (escucha en `8080` y respeta `PORT`) |
 | MySQL | Un MySQL accesible desde Render con SSL (por ejemplo Amazon RDS for MySQL, con grupo de seguridad restringido y `STOCKIA_DB_SSLMODE=Required`) |
 | Web App | Vercel o similar, con `VITE_STOCKIA_API_URL=https://<servicio>.onrender.com/api/v1` |
+| Referencia de endpoints | Scalar en `https://<servicio>.onrender.com/scalar` |
 | Stripe | Modo test: un **destino de webhook** apunta a la API |
 
-Render despliega leyendo el repositorio (rama y *Auto-Deploy* en la configuración del servicio), por eso no aparece en el
-panel *Deployments* de GitHub. Las variables se escriben en *Environment* del servicio y se reinicia después:
-las de la base y la API (sección 4), las de Stripe (sección 4) y `STOCKIA_CORS_ORIGINS` con el **origen** de la Web App.
-Las migraciones se aplican solas al arrancar.
+Las variables se escriben en *Environment* del servicio de Render y se reinicia después: las de la base y la API
+(sección 4), las de Stripe (sección 4) y `STOCKIA_CORS_ORIGINS` con el **origen** de la Web App. Las migraciones se
+aplican solas al arrancar.
+
+**Cómo se despliega.** `.github/workflows/deploy-render.yml` corre en cada push a `main`: compila, llama al *Deploy Hook* del
+servicio y espera a `GET /api/v1/health`. Así el despliegue queda registrado en *Deployments* de GitHub (entorno `production`,
+con el enlace a Scalar). Hay que configurar, en GitHub → *Settings → Secrets and variables → Actions*:
+
+| Nombre | Tipo | Valor |
+|---|---|---|
+| `RENDER_DEPLOY_HOOK_URL` | Secreto | URL del *Deploy Hook* (Render → el servicio → *Settings → Deploy Hook*). Es secreta: no va en el repo ni en chats |
+| `RENDER_SERVICE_URL` | Variable | URL pública del servicio, sin `/` final (ej. `https://stockia-platform-api.onrender.com`) |
+
+Si en Render está activado el *Auto-Deploy* (*Settings → Build & Deploy*), se desactiva para que un push no despliegue dos veces.
+Sin `RENDER_SERVICE_URL` el workflow no corre; entonces el despliegue depende solo del *Auto-Deploy* de Render y no aparece en GitHub.
 
 **Webhook de Stripe en la nube** (*Developers → Webhooks*): tipo Webhook, estilo de carga **instantánea**, una versión de API
 concreta, URL `https://<servicio>.onrender.com/api/v1/webhooks/stripe` y estos eventos: `checkout.session.completed`,
@@ -399,29 +411,15 @@ petición tarda y los webhooks se reintentan.
 
 La Web App usa rutas sin `#` y Stripe vuelve a `/app/settings/plans`: el hosting debe devolver `index.html` para cualquier ruta.
 
-### 8.2 Azure (alternativa)
-
-| Pieza | Servicio |
-|---|---|
-| API | Azure App Service (Linux, .NET 10), publicado por `.github/workflows/deploy-azure.yml` en cada push a `main` |
-| MySQL | Azure Database for MySQL – Flexible Server (Burstable B1ms), `STOCKIA_DB_SSLMODE=Required` |
-
-Mismas variables que en 8.1, escritas en *Settings → Environment variables* del App Service. En GitHub: secreto
-`AZURE_WEBAPP_PUBLISH_PROFILE` y variable `AZURE_WEBAPP_NAME`. *Startup command:* `dotnet DataBit.StockIA.Platform.dll`. El
-servidor MySQL debe permitir el acceso desde servicios de Azure.
-
 ---
 
 ## 9. Pendientes / simulaciones
 
 - **Simulados** detrás de interfaces (`INotificationSender`): WhatsApp y correo. El correo de recuperación se registra en
   el log (y en modo demo se devuelve en la respuesta). El pago ya **no** es simulado: usa Stripe.
-- **En revisión (ramas aún sin fusionar):** `feature/subscription-lifecycle` (periodo de gracia de 7 días tras un pago
-  fallido, vuelta al plan gratuito, usuarios suspendidos al bajar de plan) y `feature/subscription-usage`
-  (`GET /subscriptions/usage` con el uso de cada límite del plan).
 - **Por hacer:** funciones prometidas que ningún código aplica todavía (alertas críticas en tiempo real, automatización,
-  integraciones externas), canales de alerta por plan, que el Administrador elija a quién suspender, pruebas
-  automáticas y CI con pruebas. El detalle está en `pendientes-plan-entitlements.md`.
+  integraciones externas), canales de alerta por plan, que el Administrador elija a quién suspender (hoy es automático),
+  pruebas automáticas y CI con pruebas. El detalle está en `pendientes-plan-entitlements.md`.
 - Sensores IoT: fuera del alcance de esta versión.
 - Descartados por el equipo (un solo restaurante): Gamification Engine, Multi-Branch Consolidator y Account
   Deactivation Component del C4.
@@ -450,7 +448,6 @@ Reglas:
    archivos locales (`appsettings.Development.json`, `.env`).
 5. Se sube la rama (`git push -u origin <rama>`) y se abre un pull request hacia `develop`; se revisa y se fusiona. Nadie
    hace push directo a `main` ni a `develop`.
-6. Cuando `develop` está listo para publicar, un pull request de `develop` a `main`. Render y, si está configurado,
-   Azure despliegan desde `main`.
+6. Cuando `develop` está listo para publicar, un pull request de `develop` a `main`. Al fusionarlo, `deploy-render.yml` despliega la API en Render.
 7. Cada cambio del modelo lleva su migración de EF Core (ver 6.1) en la misma rama.
 8. Cada feature se cierra con su revisión antes de abrir la siguiente.
