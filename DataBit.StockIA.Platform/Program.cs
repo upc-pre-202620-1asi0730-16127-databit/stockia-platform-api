@@ -89,7 +89,7 @@ using DataBit.StockIA.Platform.SubscriptionPayments.Interfaces.ACL;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Azure App Service, Render and similar hosts give the port in $PORT.
+// Render and similar hosts give the port in $PORT.
 if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port) builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 // Controllers: kebab-case routes (api/v1/[controller]), localized validation and RFC 7807 problems.
