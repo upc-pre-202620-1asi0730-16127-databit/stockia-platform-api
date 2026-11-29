@@ -1,0 +1,68 @@
+name: Deploy to Render
+
+# Deploys the API to Render on every push to main (or by hand): it builds the solution, calls the Deploy Hook of the
+# Render service and waits until the API answers. Needs, in GitHub > Settings > Secrets and variables > Actions:
+#   - secret   RENDER_DEPLOY_HOOK_URL  (Render > the service > Settings > Deploy Hook)
+#   - variable RENDER_SERVICE_URL      (public URL of the service, no trailing slash, e.g. https://stockia-platform-api.onrender.com)
+# Without the variable the job is skipped, so nothing is shown as deployed. If Auto-Deploy is on in Render
+# (Settings > Build & Deploy), turn it off so a push does not deploy twice.
+# Database, JWT secret, CORS origins and Stripe values are environment variables of the Render service
+# (STOCKIA_DB_*, STOCKIA_JWT_SECRET, STOCKIA_CORS_ORIGINS, STOCKIA_STRIPE_*); they never go in the repo.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "ml/data/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-render
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  deploy:
+    name: Build and deploy to Render
+    if: ${{ vars.RENDER_SERVICE_URL != '' }}
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: ${{ vars.RENDER_SERVICE_URL }}/scalar
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build
+        run: dotnet build DataBit.StockIA.Platform.sln -c Release
+
+      - name: Trigger the Render deploy
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$DEPLOY_HOOK" ]; then
+            echo "::error title=Render deploy hook missing::Add the RENDER_DEPLOY_HOOK_URL secret (Render > the service > Settings > Deploy Hook)."
+            exit 1
+          fi
+          curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null
+          echo "Render deploy requested for $GITHUB_SHA"
+
+      # The free plan of Render sleeps and a deploy builds the Docker image, so this can take several minutes.
+      # Until the new version is live the answer may still come from the previous one.
+      - name: Health check
+        run: |
+          url="${{ vars.RENDER_SERVICE_URL }}/api/v1/health"
+          for i in $(seq 1 40); do
+            if body=$(curl -fsS --max-time 30 "$url"); then
+              echo "::notice title=StockIA API on Render::$body"
+              exit 0
+            fi
+            echo "Waiting for the API ($i/40)..."; sleep 15
+          done
+          echo "::error title=Health check failed::$url did not answer. Check the Render logs (database variables and the security group of the database)."
+          exit 1
